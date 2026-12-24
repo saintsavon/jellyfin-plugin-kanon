@@ -127,7 +127,7 @@ public class FillerUpdateTask : IScheduledTask
 
             var slugCandidates = BuildSlugCandidates(show);
 
-            Dictionary<int, string>? fillerData = null;
+            Dictionary<int, FillerEntry>? fillerData = null;
             var fillerListsUrl = fillerLists?.Match(show);
             if (fillerListsUrl != null)
             {
@@ -184,6 +184,9 @@ public class FillerUpdateTask : IScheduledTask
 
             double episodeProcessed = 0;
             var localAbsolute = ResolveEpisodeNumber.AbsoluteFromLibrary(episodes);
+            var matcher = new EpisodeMatcher(
+                fillerData,
+                episodes.ConvertAll(e => new LibraryEpisode(e.Name, e.OriginalTitle, e.PremiereDate, localAbsolute.TryGetValue(e.Id, out var n) ? n : null)));
 
             foreach (var episode in episodes)
             {
@@ -191,7 +194,7 @@ public class FillerUpdateTask : IScheduledTask
 
                 await ProcessEpisodeAsync(
                     episode,
-                    fillerData,
+                    matcher,
                     localAbsolute,
                     httpClient,
                     cancellationToken
@@ -207,9 +210,9 @@ public class FillerUpdateTask : IScheduledTask
         progress?.Report(100);
     }
 
-    private Dictionary<int, string> ParseHtml(string html)
+    private static Dictionary<int, FillerEntry> ParseHtml(string html)
     {
-        var result = new Dictionary<int, string>();
+        var result = new Dictionary<int, FillerEntry>();
         var doc = new HtmlDocument();
         doc.LoadHtml(html);
 
@@ -223,13 +226,20 @@ public class FillerUpdateTask : IScheduledTask
 
             if (numberNode != null && typeNode != null && int.TryParse(numberNode.InnerText.Trim(), out int epNum))
             {
-                result[epNum] = typeNode.InnerText.Trim();
+                var title = HtmlEntity.DeEntitize(row.SelectSingleNode(".//td[@class='Title']")?.InnerText ?? string.Empty).Trim();
+                DateTime? airDate = DateTime.TryParseExact(
+                    row.SelectSingleNode(".//td[@class='Date']")?.InnerText.Trim(),
+                    "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var date) ? date : null;
+                result[epNum] = new FillerEntry(title, airDate, typeNode.InnerText.Trim());
             }
         }
         return result;
     }
 
-    private async Task ProcessEpisodeAsync(Episode episode, Dictionary<int, string> fillerData, IReadOnlyDictionary<Guid, int> localAbsolute, HttpClient httpClient, CancellationToken cancellationToken)
+    private async Task ProcessEpisodeAsync(Episode episode, EpisodeMatcher matcher, IReadOnlyDictionary<Guid, int> localAbsolute, HttpClient httpClient, CancellationToken cancellationToken)
     {
         // 0. Skip already-processed episodes
         if (episode.Tags != null && episode.Tags.Any(t => _fillerTags.Contains(t)))
@@ -242,9 +252,12 @@ public class FillerUpdateTask : IScheduledTask
 
         int? absoluteNumber = null;
 
+        // The number lookups below are slow and can disagree with the list, so only do them if title and date don't settle it.
+        var found = matcher.Find(episode.Name, episode.OriginalTitle, episode.PremiereDate);
+
         var series = episode.Series;
         // --- 1. Try TVDB first ---        
-        if (series != null)
+        if (found == null && series != null)
         {
             absoluteNumber = await ResolveEpisodeNumber.AbsoluteFromTvdbAsync(
                 series.GetProviderId("Tvdb"),
@@ -257,7 +270,7 @@ public class FillerUpdateTask : IScheduledTask
         }
 
         // --- 2. Fallback to AniDB ---
-        if (!absoluteNumber.HasValue || absoluteNumber < 0)
+        if (found == null && (!absoluteNumber.HasValue || absoluteNumber < 0))
         {
             absoluteNumber = await ResolveEpisodeNumber.AbsoluteFromAniDbAsync(
                     episode.GetProviderId("AniDB"),
@@ -274,13 +287,12 @@ public class FillerUpdateTask : IScheduledTask
         }
 
         // --- 4. Apply filler tag if resolved ---
-        if (!absoluteNumber.HasValue || absoluteNumber < 0)
+        var type = found != null ? found.Type : matcher.Match(episode.Name, episode.OriginalTitle, episode.PremiereDate, absoluteNumber);
+        if (type == null)
         {
-            _logger.LogDebug("Could not resolve absolute episode number for {EpisodeName}, skipping.", episode.Name);
+            _logger.LogDebug("No filler list entry clearly matches {EpisodeName} (number {Number}), skipping.", episode.Name, absoluteNumber);
             return;
         }
-
-        if (!fillerData.TryGetValue(absoluteNumber.Value, out var type)) return;
 
         episode.Tags = (episode.Tags ?? Array.Empty<string>())
             .Where(t => !_fillerTags.Contains(t))
@@ -388,7 +400,7 @@ public class FillerUpdateTask : IScheduledTask
             .ToList();
     }
 
-    private async Task<Dictionary<int, string>?> TryGetFillerDataAsync(HttpClient httpClient, IReadOnlyList<string> slugCandidates, CancellationToken cancellationToken)
+    private async Task<Dictionary<int, FillerEntry>?> TryGetFillerDataAsync(HttpClient httpClient, IReadOnlyList<string> slugCandidates, CancellationToken cancellationToken)
     {
         foreach (var slug in slugCandidates)
         {

@@ -54,7 +54,11 @@ Kanon has two sources:
 
 By default Kanon uses FillerLists where it has the series and Anime Filler List otherwise; **Filler data source** in the settings can switch to Anime Filler List only. The two classify some episodes differently: FillerLists calls far fewer episodes mixed. An episode keeps its tag once set, so after switching run **Reset Anime Canon/Filler Metadata Tags** and then the update task.
 
-To match an episode to its list, Kanon needs its absolute episode number. It uses TheTVDB or AniDB when the series has those IDs. Otherwise it reads the library's own numbering: TMDB numbers long anime continuously (Naruto season 2 starts at episode 53), and seasons that restart at 1 are added up.
+Episodes are matched to their list by title and original air date, because lists and metadata providers don't always number a show the same way: Anime Filler List's Pokémon numbers drift by up to 21 from TheTVDB's.
+
+When title and date don't settle it, Kanon falls back to the absolute episode number. It uses TheTVDB or AniDB when the series has those IDs. Otherwise it reads the library's own numbering: TMDB numbers long anime continuously (Naruto season 2 starts at episode 53), and seasons that restart at 1 are added up. A number is only used if the title or date agrees with it, or if the list's numbering lines up with the rest of the series. Otherwise the episode stays untagged. This also keeps out lists that belong to another show with a similar name.
+
+Episodes tagged by an older version keep their tags. To match them again, run **Reset Anime Canon/Filler Metadata Tags** and then the update task.
 
 ### Interactive filler skipping
 

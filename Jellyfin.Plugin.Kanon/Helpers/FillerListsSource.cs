@@ -90,19 +90,21 @@ public sealed class FillerListsSource
     /// <param name="httpClient">The HTTP client.</param>
     /// <param name="jsonUrl">The show's data URL from <see cref="Match"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Tag name keyed by absolute episode number.</returns>
-    public static async Task<Dictionary<int, string>> LoadEpisodesAsync(HttpClient httpClient, string jsonUrl, CancellationToken cancellationToken)
+    /// <returns>The list's episodes keyed by absolute episode number.</returns>
+    public static async Task<Dictionary<int, FillerEntry>> LoadEpisodesAsync(HttpClient httpClient, string jsonUrl, CancellationToken cancellationToken)
     {
         using var doc = await GetJsonAsync(httpClient, jsonUrl, cancellationToken).ConfigureAwait(false);
 
-        var result = new Dictionary<int, string>();
+        var result = new Dictionary<int, FillerEntry>();
         foreach (var episode in doc.RootElement.GetProperty("episodes").EnumerateArray())
         {
             if (episode.TryGetProperty("n", out var n) && n.TryGetInt32(out var number)
-                && episode.TryGetProperty("type", out var type)
-                && TypeTags.TryGetValue(type.GetString() ?? string.Empty, out var tag))
+                && episode.TryGetProperty("type", out var type))
             {
-                result[number] = tag;
+                // Untyped episodes stay in, so another one that day isn't mistaken for them.
+                var title = episode.TryGetProperty("title", out var t) ? t.GetString() : null;
+                DateTime? airDate = episode.TryGetProperty("airdate", out var d) && d.ValueKind == JsonValueKind.String && d.TryGetDateTime(out var date) ? date : null;
+                result[number] = new FillerEntry(title, airDate, TypeTags.GetValueOrDefault(type.GetString() ?? string.Empty));
             }
         }
 
