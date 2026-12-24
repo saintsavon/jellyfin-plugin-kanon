@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+body { background: #222; color: white }
+.skip-button-container { position:fixed; bottom:8rem; right:6rem }
+.skip-button { font-size:1.2rem; padding:12px 20px }
+.hide { display:none }
+.listItemImage { width:180px; height:100px; background:#556; }
+</style>
+<div id="languagePreferencesPage"><div class="settingsContainer"><form></form></div></div>
+<div class="listItem" data-type="Episode" data-id="57"><div class="listItemImage"></div></div>
+<div class="skip-button-container"><button class="skip-button hide" onclick="calls.push('native')">Skip Intro</button></div>
+<script>
+// Jellyfin's webcomponents-lite expects a string extension, not ElementCreationOptions.
+const createElement = document.createElement.bind(document);
+document.createElement = (tag, extension) => {
+    if (extension) extension.toLowerCase();
+    return createElement(tag);
+};
+location.hash = '/details?id=abc';
+const nativeButton = document.querySelector('.skip-button');
+const events = {}, calls = [], player = { isLocalPlayer: true };
+let lastOptions;
+let current = 56, remaining = 30, user = 'viewer', shuffle = 'Sorted', repeat = 'RepeatNone';
+const queue = [56,57,58,59].map(n => ({
+    Type:'Episode', RunTimeTicks:1200e7, Id:String(n), SeriesId:'a', PlaylistItemId:'p'+n, IndexNumber:n, ParentIndexNumber:1,
+    Tags: [n === 56 || n === 59 ? 'Manga Canon' : 'Filler']
+}));
+const manager = {
+    getCurrentPlayer: () => player,
+    currentItem: () => queue.find(x => x.IndexNumber === current),
+    getCurrentPlaylistItemId: () => 'p'+current,
+    getPlaylist: async () => queue.slice(),
+    getRepeatMode: () => repeat, getQueueShuffleMode: () => shuffle,
+    duration: () => 1200e7, getCurrentTicks: () => (1200-remaining)*1e7,
+    removeFromPlaylist: ids => calls.push(ids),
+    setCurrentPlaylistItem: id => {
+        lastOptions = queue.find(item => item.PlaylistItemId === id).playOptions;
+        calls.push(id);
+    },
+    seek: () => calls.push('seek')
+};
+window.KanonVariables = { KANON_SHOW_SEASON_LIST_BADGES:true, KANON_ENABLE_BADGE_COLORS:true, KANON_SEGMENT_TYPES:{} };
+window.Events = { on: (_, name, fn) => events[name] = fn };
+window.ApiClient = {
+    getCurrentUserId: () => user, getUrl: path => path,
+    getJSON: async path => path.startsWith('Shows/') ? { Items:queue } : {Type:'Season', SeriesId:'a'},
+    getItems: async (_, options) => ({Items:queue.filter(item => options.Ids.split(',').includes(item.Id))
+        .map(item => ({...item, UserData: item.UserData || {PlaybackPositionTicks:0}})).reverse()})
+};
+const modules = () => ({ manager });
+modules.m = { player:'_playQueueManager=new' };
+window.webpackChunk = { push: chunk => chunk[2](modules) };
+function start(n) { current = n; events.playbackstart({}, player); }
+</script>
+<link rel="stylesheet" href="../Jellyfin.Plugin.Kanon/Inject/kanon.css">
+<script src="../Jellyfin.Plugin.Kanon/Inject/kanon.js"></script>

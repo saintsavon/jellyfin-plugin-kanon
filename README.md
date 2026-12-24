@@ -2,7 +2,7 @@
 
 ![Kanon: filler tracking and skipping for Jellyfin](Images/banner.png)
 
-Kanon marks anime episodes as **Manga Canon**, **Anime Canon**, **Mixed Canon/Filler** or **Filler**, and can skip filler for you. Filler is skipped either automatically in the normal player, through Jellyfin's Media Segment Actions, or by playing a no-filler playlist.
+Kanon marks anime episodes as **Manga Canon**, **Anime Canon**, **Mixed Canon/Filler** or **Filler**, and can skip filler for you. Choose interactive arc skipping in Jellyfin Web, native Media Segment Actions, or a no-filler playlist.
 
 Kanon is a fork of [Ronin](https://github.com/ahza-code/jellyfin-plugin-ronin) by [ahza-code](https://github.com/ahza-code). See [Changes from Ronin](#changes-from-ronin).
 
@@ -10,9 +10,13 @@ Kanon is a fork of [Ronin](https://github.com/ahza-code/jellyfin-plugin-ronin) b
 
 - Jellyfin `12.4` or newer.
 - An anime library that has been scanned. It can use TMDB (the default), TheTVDB or AniDB metadata.
-- Optional: [File Transformation](https://github.com/IAmParadox27/jellyfin-plugin-file-transformation) by [IAmParadox27](https://github.com/IAmParadox27). It is only needed for the coloured badges in the web client. Tagging, skipping and playlists work without it.
+- Optional: [File Transformation](https://github.com/IAmParadox27/jellyfin-plugin-file-transformation) by [IAmParadox27](https://github.com/IAmParadox27). Required for interactive arc skipping and thumbnail badges. Native segment skipping, tagging and playlists work without it.
 
 ## Installation
+
+This checkout adds interactive skipping. Build it with `dotnet publish Jellyfin.Plugin.Kanon -c Release`. The catalog instructions below install the **upstream** plugin, not this version. Do not load both versions at once.
+
+### Upstream catalog
 
 1. Add this manifest URL under Dashboard → Plugins → Repositories:
    ```text
@@ -26,7 +30,7 @@ Kanon is a fork of [Ronin](https://github.com/ahza-code/jellyfin-plugin-ronin) b
 Run these from Dashboard → Scheduled Tasks → Kanon, in this order:
 
 1. **Update Anime Canon/Filler Metadata Tags.** This looks up every anime series and tags each episode (see [Filler data](#filler-data)).
-2. **Update Filler Skip Segments.** This adds the skip segments, explained below.
+2. **Update Filler Skip Segments.** Only for native segment mode or clearing existing Kanon segments when switching modes.
 3. **Build No-Filler Playlists.** Optional.
 
 ![Kanon's scheduled tasks](Images/screenshots/tasks.png)
@@ -52,7 +56,20 @@ By default Kanon uses FillerLists where it has the series and Anime Filler List 
 
 To match an episode to its list, Kanon needs its absolute episode number. It uses TheTVDB or AniDB when the series has those IDs. Otherwise it reads the library's own numbering: TMDB numbers long anime continuously (Naruto season 2 starts at episode 53), and seasons that restart at 1 are added up.
 
-### Skipping filler in the normal player
+### Interactive filler skipping
+
+With File Transformation installed, leave all three Kanon segment choices at **Don't mark** (the new default). When migrating from native mode, run **Update Filler Skip Segments** to clear old Kanon segments and reload the web client. Leave Intro Skipper settings alone.
+
+Under **Settings → Playback → Kanon**, choose Ask (default), Automatically skip, or Never skip. Preferences are per user and device. Mixed episodes are protected unless you opt in.
+
+- In the last 45 seconds before filler, selecting the arc button removes just that run from the queue. The current episode finishes normally. Automatic mode waits for this window before removing the run. Kanon checks the destination’s saved position when applying a skip and passes it to the local player for unfinished episodes.
+- During filler, the first 15 and last 45 seconds offer a jump to the next episode or past the run. In TV layout, opening the playback controls also shows these choices above the toolbar. Up/Down keeps the prompt available for five more seconds. Back dismisses it for this episode; ignoring it does nothing.
+- Intro and credits controls stay independent. Use Up/Down and OK to choose a button, or Back to dismiss Kanon.
+- Kanon requires a sorted local queue with repeat off, consecutive tagged episodes in one season and a known destination. It doesn't change watch history or seek to the end. Jellyfin still records normal playback and decides resume, completion and Next Up.
+
+### Native segment skipping (alternative)
+
+Assigning **any** Kanon segment type disables interactive skipping. For example, set Filler to Commercial, then run **Update Filler Skip Segments**.
 
 Kanon is a media segment provider, just like intro skippers. It covers each filler episode with one segment that runs from start to end. Each user chooses what happens to it under **Settings → Playback → Media Segment Actions**:
 
@@ -64,7 +81,7 @@ In Kanon's settings, choose which segment type covers each class of episode:
 
 | Episode class | Default |
 |---|---|
-| Filler | Commercial |
+| Filler | not marked |
 | Mixed Canon/Filler | not marked |
 | Anime Canon | not marked |
 
@@ -120,6 +137,25 @@ The Release workflow then:
 1. builds the plugin;
 2. attaches `kanon_<version>.zip` to a GitHub release, using the tag message as the release notes;
 3. adds the version to `manifest.json` with its checksum and target Jellyfin version, which it reads from the `Jellyfin.Controller` package version.
+
+## Local checks
+
+Run `node --test tests/kanon.test.cjs` for queue decisions. With Playwright, Chromium and WebKit available, run `node --test tests/player.test.cjs` for the mocked web player. These checks don't exercise a real Jellyfin server or TV.
+
+## Jellyswarrm web client
+
+For builds supporting `JELLYSWARRM_WEB_CUSTOM_DIR`, run
+`python3 scripts/build-jellyswarrm.py /path/to/new-directory`. Mount the output
+read-only at that setting and restart Jellyswarrm. Rebuild into a new directory
+to refresh the dated FillerLists snapshot. Both files are public: keep secrets
+out and restrict write access. The script uses no Jellyfin credentials.
+
+Existing Kanon tags win. For untagged episodes, badges and interactive queue
+planning use the current viewer's series metadata. A unique matching catalog
+series, consistent provider IDs, absolute episode number and unique original
+air date are required. Specials, multi-episode files, unknown classifications
+and unsupported shows are left alone. Inferred tags exist only in the client;
+nothing is written to shared libraries.
 
 ## License
 

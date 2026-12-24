@@ -57,7 +57,7 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets the media segment type that covers Filler episodes (a MediaSegmentType name, or empty for none).
     /// The per-user Media Segment Actions setting for that type decides whether the episode is skipped, offered for skipping or played.
     /// </summary>
-    public string FillerSegmentType { get; set; } = "Commercial";
+    public string FillerSegmentType { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the media segment type that covers Mixed Canon/Filler episodes (empty for none).
